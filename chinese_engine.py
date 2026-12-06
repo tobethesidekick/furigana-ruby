@@ -436,6 +436,25 @@ def convert_epub_s2t(epub_path, output_path, variant='s2tw',
 
 # ── TXT processor ─────────────────────────────────────────────────────────────
 
+def txt_encoding_candidates(path):
+    """Encodings to try, in order, for a Chinese TXT file.
+
+    A byte-order mark is authoritative: UTF-16 files (Windows Notepad "Unicode")
+    can't be decoded by the utf-8/gb18030/big5 guesses and used to fall through
+    to a lossy utf-8 decode that produced garbage. Shared with calibre-monitor.
+    """
+    try:
+        with open(path, 'rb') as f:
+            head = f.read(4)
+    except OSError:
+        head = b''
+    if head.startswith(b'\xef\xbb\xbf'):
+        return ('utf-8-sig',)
+    if head.startswith((b'\xff\xfe', b'\xfe\xff')):
+        return ('utf-16',)
+    return ('utf-8', 'gb18030', 'big5')
+
+
 def convert_txt_s2t(txt_path, output_path, variant='s2tw'):
     """
     Convert Simplified ↔ Traditional Chinese in a plain-text file.
@@ -447,7 +466,7 @@ def convert_txt_s2t(txt_path, output_path, variant='s2tw'):
     try:
         # Try common Chinese encodings — many mainland TXT files are GBK/GB18030
         text = None
-        for enc in ('utf-8', 'gb18030', 'big5'):
+        for enc in txt_encoding_candidates(txt_path):
             try:
                 with open(txt_path, 'r', encoding=enc, errors='strict') as f:
                     text = f.read()

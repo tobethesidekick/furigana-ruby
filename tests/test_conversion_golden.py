@@ -101,8 +101,32 @@ def check_zip_import():
     return ok
 
 
+def check_txt_encodings():
+    """TXT files arrive as UTF-8, GBK/GB18030, Big5 or (Windows Notepad) UTF-16
+    with a BOM. UTF-16 used to fall through to a lossy utf-8 decode (garbage)."""
+    import tempfile
+    src = '《把天灾污染源养成乖乖老婆》作者：西风夜燔\n他会打架子鼓\n'
+    want = '《把天災汙染源養成乖乖老婆》作者：西風夜燔\n他會打爵士鼓\n'
+    ok = True
+    with tempfile.TemporaryDirectory() as d:
+        for enc in ('utf-8', 'utf-8-sig', 'gb18030', 'utf-16', 'utf-16-be'):
+            ip, op = os.path.join(d, 'in.txt'), os.path.join(d, 'out.txt')
+            data = src.encode(enc)
+            if enc == 'utf-16-be':
+                data = b'\xfe\xff' + data
+            with open(ip, 'wb') as f:
+                f.write(data)
+            ce.convert_txt_s2t(ip, op, variant='s2twp')
+            got = open(op, encoding='utf-8').read().lstrip('\ufeff')
+            if got != want:
+                ok = False
+                print('FAIL txt %s: got %r' % (enc, got[:40]))
+    print('txt encodings:', 'ok' if ok else 'FAIL')
+    return ok
+
+
 def main():
-    zip_ok = check_zip_import()
+    zip_ok = check_zip_import() and check_txt_encodings()
     conv = ce._get_converter('s2twp')
     fails = 0
     for src, want, chapter in GOLDEN:
