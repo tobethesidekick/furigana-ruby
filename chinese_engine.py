@@ -455,6 +455,35 @@ def txt_encoding_candidates(path):
     return ('utf-8', 'gb18030', 'big5')
 
 
+_COMMON_HAN = frozenset('的一是不了在人有我他这這个個中大来來上们們说說道')
+
+
+def decode_txt(path):
+    """Decode a Chinese TXT file, or return None if no encoding fits.
+
+    One stray byte makes every strict decode fail. Decoding such a GB18030 or
+    Big5 file as UTF-8 with errors='replace' turns the whole book into U+FFFD,
+    so pick the encoding that damages almost nothing and reads as Chinese.
+    """
+    candidates = txt_encoding_candidates(path)
+    with open(path, 'rb') as f:
+        data = f.read()
+    for enc in candidates:
+        try:
+            text = data.decode(enc)
+            break
+        except (UnicodeDecodeError, LookupError):
+            continue
+    else:
+        decoded = [data.decode(enc, errors='replace') for enc in candidates]
+        text = max(decoded, key=lambda t: sum(c in _COMMON_HAN for c in t)
+                   - t.count('\ufffd'))
+        if text.count('\ufffd') > max(3, len(text) // 1000):
+            return None
+    # same newline handling as reading in text mode
+    return text.replace('\r\n', '\n').replace('\r', '\n')
+
+
 def convert_txt_s2t(txt_path, output_path, variant='s2tw'):
     """
     Convert Simplified ↔ Traditional Chinese in a plain-text file.
@@ -464,18 +493,11 @@ def convert_txt_s2t(txt_path, output_path, variant='s2tw'):
     converter = _get_converter(variant)
     errors = []
     try:
-        # Try common Chinese encodings — many mainland TXT files are GBK/GB18030
-        text = None
-        for enc in txt_encoding_candidates(txt_path):
-            try:
-                with open(txt_path, 'r', encoding=enc, errors='strict') as f:
-                    text = f.read()
-                break
-            except (UnicodeDecodeError, LookupError):
-                continue
+        text = decode_txt(txt_path)
         if text is None:
-            with open(txt_path, 'r', encoding='utf-8', errors='replace') as f:
-                text = f.read()
+            # Unreadable: keep the original bytes rather than destroy them
+            shutil.copyfile(txt_path, output_path)
+            return 0, ['unknown text encoding - file left unconverted']
         converted = _convert_text(text, converter, overrides=True)
         with open(output_path, 'w', encoding='utf-8') as f:
             f.write(converted)
