@@ -299,11 +299,13 @@ def _process_html_text_nodes(html, text_fn):
 
 # ── Tate-chu-yoko span wrapping ───────────────────────────────────────────────
 
-# Matches (all anchored to NOT be part of a longer run):
+# Consume character references intact before looking for runs to wrap:
 #   • 1–4 consecutive digits, optionally followed by .digits (e.g. 2.0, 3.14)
 #     — covers single chapter numbers (第1章), years (2024), decimals (2.0)
 #   • 1–8 char Latin-led sequences (USB, iPhone, mvp, A)
-_TCY_RE = re.compile(r'\d{1,4}(?:\.\d{1,4})?|[A-Za-z][A-Za-z0-9]{0,7}')
+_TCY_RE = re.compile(
+    r'&(?:[A-Za-z][A-Za-z0-9]*|#[0-9]+|#[xX][0-9A-Fa-f]+);|'
+    r'\d{1,4}(?:\.\d{1,4})?|[A-Za-z][A-Za-z0-9]{0,7}')
 
 
 def _html_wrap_tcy(html):
@@ -312,8 +314,14 @@ def _html_wrap_tcy(html):
     they render upright (tate-chu-yoko) inside a vertical text column.
     Skips text inside ruby/pre/code/script/style/head and existing .tcy spans.
     """
+    def _wrap_match(match):
+        token = match.group()
+        if token.startswith('&'):
+            return token
+        return f'<span class="tcy">{token}</span>'
+
     def _wrap(text):
-        return _TCY_RE.sub(r'<span class="tcy">\g<0></span>', text)
+        return _TCY_RE.sub(_wrap_match, text)
     return _process_html_text_nodes(html, _wrap)
 
 
